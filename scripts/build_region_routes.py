@@ -74,12 +74,13 @@ TAGO_CITIES = {
     "32360": ("강원", "철원"), "32330": ("강원", "영월"),
     "34010": ("충남", "천안"), "34040": ("충남", "아산"), "34390": ("충남", "당진"), "34050": ("충남", "서산"),
     "12": ("세종", "세종"), "25": ("대전", "대전"),  # 대전 코드에는 계룡 노선도 함께 있다
+    "33010": ("충북", "청주"),
 }
 # TAGO 노선 유형(routetp) → 화면 유형 뒷부분. 앞에 시도 이름을 붙인다(강원간선, 충남좌석 …)
 TAGO_ROUTE_TYPES = {
     "간선버스": "간선", "지선버스": "지선", "일반버스": "일반", "마을버스": "마을", "순환버스": "일반",
     "농어촌(일반)버스": "농어촌", "농어촌버스": "농어촌", "좌석버스": "좌석", "급행버스": "급행", "직행좌석버스": "좌석",
-    "광역버스": "광역", "외곽버스": "외곽", "첨단버스": "간선",  # 첨단: 대전 대덕특구 노선(간선과 같은 시내 노선)
+    "광역버스": "광역", "광역급행버스": "광역", "외곽버스": "외곽", "첨단버스": "간선",  # 첨단: 대전 대덕특구 노선(간선과 같은 시내 노선)
 }
 INCHEON_FILE = ROOT / "data" / "raw" / "incheon_file"
 TM_MID_TO_WGS = Transformer.from_crs("EPSG:5181", "EPSG:4326", always_xy=True)  # 인천 노드 좌표계(중부원점 TM)
@@ -530,7 +531,7 @@ def main(day: str, gg_day: str | None, ic_day: str | None, tago_days: list[str] 
     dong["name"] = dong["adm_nm"].str.split().str[-1]
     gu = gpd.read_file(ROOT / "data" / "boundary" / f"gu_{bver}.geojson")[["sgg", "sggnm", "geometry"]]
     for gdf in (dong, gu):
-        gdf["sido"] = gdf["sgg"].str[:2].map({"11": "서울", "28": "인천", "41": "경기", "51": "강원", "44": "충남", "30": "대전", "36": "세종"})
+        gdf["sido"] = gdf["sgg"].str[:2].map({"11": "서울", "28": "인천", "41": "경기", "51": "강원", "44": "충남", "30": "대전", "36": "세종", "43": "충북"})
     si = build_si(gu)
 
     routes, stops, lines, draw = load_routes(day, gg_day, ic_day, tago_days)
