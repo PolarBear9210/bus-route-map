@@ -659,8 +659,9 @@ function fmtLen(m) { return m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`; 
 
 // 직선 추정 구간은 실제 도로와 다르므로 노선 색 대신 가는 회색 점선으로 구분한다
 const EST_STYLE = { color: "#8a96a0", weight: 2, opacity: 0.8, dashArray: "1 5", lineCap: "round" };
-// 도로 기반 추정 구간은 노선 색을 쓰되 흐린 점선으로 그려 실제 경로와 구분한다
-function roadStyle(r) { return { color: TYPE_COLORS[r.typeName] || "#666", weight: 2.5, opacity: 0.55, dashArray: "1 4", lineCap: "round" }; }
+// 강원·충남처럼 경로 전체가 도로 기반 추정인 노선이 많아 점선으로 그리면 지도가 읽기 어렵다.
+// 그래서 실제 경로와 같은 모양(정차 실선·통과 파선)으로 그리고, 추정이라는 것은 목록의 "추정 경로" 표시와 상세 안내로 알린다
+function roadStyle(r) { return baseStyle(r); }
 
 // 경로 좌표 자료가 없어 도로 기반 추정 경로로 통과를 판정한 노선(강원·충남 등 TAGO만 있는 노선)
 const roadJudged = (rid) => roadJudgedSet.has(rid);
@@ -679,7 +680,7 @@ function estDetail(rid) {
   const road = data.meta.roadPct?.[rid] || 0, straight = Math.max(0, 100 - real - road);
   const head = real === 0 ? "API에 쓸 만한 경로 좌표가 없어" : `API 경로 좌표가 일부 구간만 맞아(실제 경로 약 ${real}%)`;
   const pieces = [
-    road && `약 ${road}%는 정류장 사이를 도로망을 따라 이은 추정 구간(노선 색 점선)`,
+    road && `약 ${road}%는 정류장 사이를 도로망을 따라 이은 추정 구간(지도에서는 실제 경로와 같은 선)`,
     straight && `약 ${straight}%는 정류장을 직선으로 이은 추정 구간(회색 점선)`,
   ].filter(Boolean);
   const body = pieces.length ? `, 경로의 ${pieces.join(", ")}입니다.` : " 정류장을 이은 추정 경로입니다.";
@@ -708,7 +709,7 @@ function partStyle(kind, r) { return kind === "est" ? EST_STYLE : kind === "road
 // mod: 강조/흐리게 할 때 덮어쓸 스타일 (weight, opacity)
 function styleRoute(group, r, mod = {}) {
   // 굵게 강조할 때 추정 구간의 점 간격도 늘려야 점선이 실선처럼 뭉개지지 않는다
-  const dots = l => (l.options.part !== "real" && mod.weight ? { dashArray: `1 ${Math.round(mod.weight * 2)}` } : {});
+  const dots = l => (l.options.part === "est" && mod.weight ? { dashArray: `1 ${Math.round(mod.weight * 2)}` } : {});
   group.eachLayer((l) => l.setStyle({ ...partStyle(l.options.part, r), ...mod, ...dots(l) }));
 }
 
