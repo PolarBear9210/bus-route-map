@@ -73,11 +73,13 @@ TAGO_CITIES = {
     "32010": ("강원", "춘천"), "32020": ("강원", "원주·횡성"), "32050": ("강원", "태백"), "32310": ("강원", "홍천"),
     "32360": ("강원", "철원"), "32330": ("강원", "영월"),
     "34010": ("충남", "천안"), "34040": ("충남", "아산"), "34390": ("충남", "당진"), "34050": ("충남", "서산"),
+    "12": ("세종", "세종"), "25": ("대전", "대전"),  # 대전 코드에는 계룡 노선도 함께 있다
 }
 # TAGO 노선 유형(routetp) → 화면 유형 뒷부분. 앞에 시도 이름을 붙인다(강원간선, 충남좌석 …)
 TAGO_ROUTE_TYPES = {
     "간선버스": "간선", "지선버스": "지선", "일반버스": "일반", "마을버스": "마을", "순환버스": "일반",
-    "농어촌(일반)버스": "농어촌", "농어촌버스": "농어촌", "좌석버스": "좌석", "급행버스": "좌석", "직행좌석버스": "좌석",
+    "농어촌(일반)버스": "농어촌", "농어촌버스": "농어촌", "좌석버스": "좌석", "급행버스": "급행", "직행좌석버스": "좌석",
+    "광역버스": "광역", "외곽버스": "외곽", "첨단버스": "간선",  # 첨단: 대전 대덕특구 노선(간선과 같은 시내 노선)
 }
 INCHEON_FILE = ROOT / "data" / "raw" / "incheon_file"
 TM_MID_TO_WGS = Transformer.from_crs("EPSG:5181", "EPSG:4326", always_xy=True)  # 인천 노드 좌표계(중부원점 TM)
@@ -507,7 +509,7 @@ def build_si(gu: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """시 단위 경계: 서울·인천은 광역시 하나(서울특별시·인천광역시), 경기는 시·군(수원시처럼 구가 있는 시는 구를 합친다).
     코드는 구가 하나면 그 시군구 코드, 여럿이면 앞 네 자리+0(수원시 41111·41113… → 41110), 서울 11000, 인천 28000.
     sggs: 속한 시군구 코드 목록 — 웹이 시를 고르면 이 구들의 묶음 파일을 읽는다."""
-    metro = {"서울": ("서울특별시", "11000"), "인천": ("인천광역시", "28000")}  # 강원은 경기처럼 시·군 단위
+    metro = {"서울": ("서울특별시", "11000"), "인천": ("인천광역시", "28000"), "대전": ("대전광역시", "30000")}  # 강원은 경기처럼 시·군 단위
     gu = gu.assign(city=[metro[s][0] if s in metro else n.split()[0] for s, n in zip(gu["sido"], gu["sggnm"])])
     groups = gu.groupby("city")["sgg"].apply(sorted)
     si = gu.dissolve(by="city", as_index=False)[["city", "sido", "geometry"]]
@@ -528,7 +530,7 @@ def main(day: str, gg_day: str | None, ic_day: str | None, tago_days: list[str] 
     dong["name"] = dong["adm_nm"].str.split().str[-1]
     gu = gpd.read_file(ROOT / "data" / "boundary" / f"gu_{bver}.geojson")[["sgg", "sggnm", "geometry"]]
     for gdf in (dong, gu):
-        gdf["sido"] = gdf["sgg"].str[:2].map({"11": "서울", "28": "인천", "41": "경기", "51": "강원", "44": "충남"})
+        gdf["sido"] = gdf["sgg"].str[:2].map({"11": "서울", "28": "인천", "41": "경기", "51": "강원", "44": "충남", "30": "대전", "36": "세종"})
     si = build_si(gu)
 
     routes, stops, lines, draw = load_routes(day, gg_day, ic_day, tago_days)

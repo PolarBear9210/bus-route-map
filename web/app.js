@@ -9,6 +9,13 @@ const TYPE_COLORS = {
   경기: "#ea580c", 인천: "#0891b2", 강원: "#b45309", 충남: "#4f46e5",
 };
 const TYPE_ORDER = Object.keys(TYPE_COLORS);
+// TAGO 도시 유형(대전간선·세종지선 …)은 시도마다 색을 따로 두지 않고 뒷부분(간선·지선 …)으로 색을 정한다
+const SUFFIX_COLORS = { 간선: "#1d4ed8", 지선: "#059669", 일반: "#4f46e5", 좌석: "#b91c1c", 마을: "#0e7490", 농어촌: "#713f12", 급행: "#be123c", 광역: "#9a3412", 외곽: "#a16207" };
+function typeColor(t) {
+  if (TYPE_COLORS[t]) return TYPE_COLORS[t];
+  const suffix = Object.keys(SUFFIX_COLORS).find((k) => t && t.endsWith(k));
+  return suffix ? SUFFIX_COLORS[suffix] : "#666";
+}
 
 const state = {
   level: "gu",
@@ -277,7 +284,7 @@ function fillSido(sido = "") {
 function fillCity(sido, city = "") {
   const sel = $("#pick-city");
   const cities = [...new Set(dongList().filter((d) => d.sido === sido).map((d) => cityOf(d.sggnm)))].sort(collator.compare);
-  const label = { 서울: "구", 인천: "구·군" }[sido] || "시·군"; // 인천은 비워 두고 확인하면 인천 전체(사용법에 안내)
+  const label = { 서울: "구", 인천: "구·군", 대전: "구", 세종: "시" }[sido] || "시·군"; // 인천·대전은 비워 두고 확인하면 시 전체(사용법에 안내)
   sel.innerHTML = opt("", label) + cities.map((c) => opt(c, c, c === city)).join("");
   sel.disabled = !sido;
 }
@@ -363,6 +370,8 @@ const TYPE_GROUPS = [
   ["인천", ["인천일반", "인천좌석", "인천광역", "인천마을", "인천"]],
   ["강원", ["강원간선", "강원지선", "강원일반", "강원좌석", "강원마을", "강원농어촌", "강원"]],
   ["충남", ["충남간선", "충남지선", "충남일반", "충남좌석", "충남마을", "충남농어촌", "충남"]],
+  ["대전", ["대전급행", "대전간선", "대전지선", "대전외곽", "대전광역", "대전일반", "대전좌석", "대전마을", "대전농어촌", "대전"]],
+  ["세종", ["세종광역", "세종급행", "세종간선", "세종지선", "세종일반", "세종좌석", "세종마을", "세종농어촌", "세종"]],
   ["공통", ["광역급행", "공항"]],
 ];
 
@@ -377,7 +386,7 @@ function buildTypeFilters() {
     ${groups.filter(([, ts]) => ts.length).map(([g, ts]) => `
       <div class="tf-group" data-group="${g}">
         <button class="tf-head" type="button" data-group="${g}" title="${g} 유형 모두 끄기/켜기"><span>${g}</span><span class="tf-count"></span></button>
-        <div class="tf-chips">${ts.map((t) => `<button class="tf-chip" type="button" data-type="${t}" aria-pressed="true"><i style="background:${TYPE_COLORS[t] || "#666"}"></i>${t}</button>`).join("")}</div>
+        <div class="tf-chips">${ts.map((t) => `<button class="tf-chip" type="button" data-type="${t}" aria-pressed="true"><i style="background:${typeColor(t)}"></i>${t}</button>`).join("")}</div>
       </div>`).join("")}`;
   syncTypeFilters();
 }
@@ -602,7 +611,7 @@ function routeItem(r, note = "") {
   const meta = [r.city && r.city !== "서울" ? r.city : "", r.typeName, note].filter(Boolean).join(" · ");
   return `
     <li data-rid="${r.rid}">
-      <span class="badge" style="background:${TYPE_COLORS[r.typeName] || "#666"}">${r.name}</span>
+      <span class="badge" style="background:${typeColor(r.typeName)}">${r.name}</span>
       <span class="ri-main">
         <span class="ri-route">${r.start} <span class="ri-arrow">→</span> ${r.end}</span>
         <span class="ri-meta">${meta}</span>
@@ -625,8 +634,8 @@ function typeBreakdown(list) {
   const counts = {};
   for (const r of list) counts[r.typeName] = (counts[r.typeName] || 0) + 1;
   const items = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-  const bar = items.map(([t, n]) => `<span style="flex:${n};background:${TYPE_COLORS[t] || "#666"}" title="${t} ${n}"></span>`).join("");
-  const legend = items.map(([t, n]) => `<span class="tl-item"><i style="background:${TYPE_COLORS[t] || "#666"}"></i>${t} <b>${n}</b></span>`).join("");
+  const bar = items.map(([t, n]) => `<span style="flex:${n};background:${typeColor(t)}" title="${t} ${n}"></span>`).join("");
+  const legend = items.map(([t, n]) => `<span class="tl-item"><i style="background:${typeColor(t)}"></i>${t} <b>${n}</b></span>`).join("");
   return `<div class="typebar" aria-label="유형 구성">${bar}</div><div class="typelegend">${legend}</div>`;
 }
 
@@ -717,7 +726,7 @@ function styleRoute(group, r, mod = {}) {
 
 function baseStyle(r) {
   return {
-    color: TYPE_COLORS[r.typeName] || "#666",
+    color: typeColor(r.typeName),
     weight: r.kind === "stop" ? 3 : 2.5,
     opacity: r.kind === "stop" ? 0.75 : 0.6,
     dashArray: r.kind === "pass" ? "6 6" : null,
@@ -784,7 +793,7 @@ function showDetail(r) {
   // 이 노선의 정류장이 잘 보이도록 나머지 흰 정류장 점은 흐리게 둔다
   map.getPane("stations").classList.add("dimmed");
   const inRegion = (r.sids || []).map((sid) => stations[sid] && { sid, ...stations[sid] }).filter(Boolean);
-  const color = TYPE_COLORS[r.typeName] || "#666";
+  const color = typeColor(r.typeName);
   const where = r.by ? "선택 지역" : "이 지역";
   const estMsg = estDetail(r.rid);
   const d = openDetailView(`
@@ -861,7 +870,7 @@ function renderRouteInfo(info) {
 
 // 노선 정류장을 지도와 목록에 그린다. 선택 지역 안은 노선 색으로 강조하고, 다른 지역은 회색으로 위치만 보여준다
 function renderRouteStops(r, list, complete) {
-  const inside = new Set(r.sids || []), color = TYPE_COLORS[r.typeName] || "#666";
+  const inside = new Set(r.sids || []), color = typeColor(r.typeName);
   const where = r.by ? "선택 지역" : "이 지역";
   const arsText = (s) => (s.ars && s.ars !== "0" ? s.ars : "");
   stopLayer.clearLayers();
@@ -928,7 +937,7 @@ function drawArrows() {
   arrowLayer.clearLayers();
   const parts = state.activeRid && routeGeo[state.activeRid];
   if (!parts) return;
-  const color = estimated.has(state.activeRid) ? "#8a96a0" : TYPE_COLORS[data.meta.routes[state.activeRid].typeName] || "#666";
+  const color = estimated.has(state.activeRid) ? "#8a96a0" : typeColor(data.meta.routes[state.activeRid].typeName);
   const view = map.getBounds().pad(0.1);
   let count = 0;
   for (const part of parts) {
