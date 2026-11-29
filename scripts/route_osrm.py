@@ -43,7 +43,12 @@ def haversine(a, b_):
 def route_chunk(session, stops):
     coords = ";".join(f"{s['x']:.6f},{s['y']:.6f}" for s in stops)
     for attempt in range(4):
-        res = session.get(URL + coords, params={"overview": "false", "steps": "true", "geometries": "geojson"}, headers=HEADERS, timeout=60)
+        try:
+            res = session.get(URL + coords, params={"overview": "false", "steps": "true", "geometries": "geojson"}, headers=HEADERS, timeout=60)
+        except (requests.ConnectionError, requests.Timeout):
+            # 공개 서버가 연결을 끊거나 늦게 답하는 일이 있어 잠시 쉬었다가 다시 보낸다
+            time.sleep(15 * (attempt + 1))
+            continue
         if res.status_code == 429:
             time.sleep(10 * (attempt + 1))
             continue
@@ -51,7 +56,7 @@ def route_chunk(session, stops):
         if body.get("code") != "Ok":
             raise RuntimeError(f"OSRM 응답 {body.get('code')}: {body.get('message', '')[:200]}")
         return body
-    raise RuntimeError("OSRM 요청이 계속 거절됨(429)")
+    raise RuntimeError("OSRM 요청이 계속 실패함(429·연결 끊김) — 같은 명령을 다시 실행하면 이어서 받는다")
 
 
 def main(limit: int | None, tago_days: list[str] | None = None) -> None:

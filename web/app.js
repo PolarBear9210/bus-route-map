@@ -424,7 +424,9 @@ function clearSelection() {
 function fitTo(bounds, pad = 30) {
   const box = (sel) => { const el = $(sel); return el.hidden ? null : el.getBoundingClientRect(); };
   const c = box("#controls"), s = ui.sideCollapsed ? null : box("#side");
-  const W = window.innerWidth, H = window.innerHeight;
+  // 창 크기가 바뀐 뒤 Leaflet이 예전 지도 크기를 쓰면 여백이 지도보다 커져 최대 확대가 된다 → 크기를 다시 재고 그 값으로 계산
+  map.invalidateSize(false);
+  const { x: W, y: H } = map.getSize();
   let tl = [pad, pad], br = [pad, pad];
   if (narrow()) {
     if (c) tl[1] += c.bottom;
