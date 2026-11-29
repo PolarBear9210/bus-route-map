@@ -10,7 +10,8 @@
 받은 노선 파일 전체를 매번 처음부터 다시 계산하므로, 수집이 늘어나면 다시 실행하면 된다.
 
 사용법: uv run python scripts/build_region_routes.py <서울 수집일 YYYYMMDD> [--gyeonggi <경기 수집일>] [--incheon <TAGO 인천 수집일>]
-        [--gangwon <TAGO 강원 수집일>]  (data/raw/tago/<수집일>/<도시코드>/ 폴더를 모두 읽는다)
+        [--tago <TAGO 수집일> ...]  (강원·충남 등 TAGO 도시. data/raw/tago/<수집일>/<도시코드>/ 폴더를 모두 읽고,
+        같은 도시가 여러 수집일에 있으면 늦은 날 것을 쓴다. 예전 이름 --gangwon도 받는다)
 출력: web/data/{region_routes.json, regions_si.geojson, regions_gu.geojson, regions_dong.geojson, bundles/<시군구코드>.json}
       data/processed/{routes.geojson, stations.json} (분석용 전체 파일)
 """
@@ -67,11 +68,16 @@ INCHEON_ROUTE_TYPES = {
     "간선버스": "인천일반", "지선버스": "인천일반", "순환버스": "인천일반", "급행버스": "인천일반",
     "좌석버스": "인천좌석", "광역버스": "인천광역", "마을버스": "인천마을", "공항버스": "공항",
 }
-# TAGO 강원 시군 도시코드 → 이름, 노선 유형(routetp) → 화면 유형
-GANGWON_CITIES = {"32010": "춘천", "32020": "원주·횡성", "32050": "태백", "32310": "홍천", "32360": "철원", "32330": "영월"}
-GANGWON_ROUTE_TYPES = {
-    "간선버스": "강원간선", "지선버스": "강원지선", "일반버스": "강원일반", "마을버스": "강원마을",
-    "농어촌(일반)버스": "강원농어촌", "농어촌버스": "강원농어촌", "좌석버스": "강원좌석", "급행버스": "강원좌석",
+# 경로 출처가 TAGO뿐인 도시: TAGO 도시코드 → (시도, 노선에 붙일 도시 이름)
+TAGO_CITIES = {
+    "32010": ("강원", "춘천"), "32020": ("강원", "원주·횡성"), "32050": ("강원", "태백"), "32310": ("강원", "홍천"),
+    "32360": ("강원", "철원"), "32330": ("강원", "영월"),
+    "34010": ("충남", "천안"), "34040": ("충남", "아산"),
+}
+# TAGO 노선 유형(routetp) → 화면 유형 뒷부분. 앞에 시도 이름을 붙인다(강원간선, 충남좌석 …)
+TAGO_ROUTE_TYPES = {
+    "간선버스": "간선", "지선버스": "지선", "일반버스": "일반", "마을버스": "마을", "순환버스": "일반",
+    "농어촌(일반)버스": "농어촌", "농어촌버스": "농어촌", "좌석버스": "좌석", "급행버스": "좌석", "직행좌석버스": "좌석",
 }
 INCHEON_FILE = ROOT / "data" / "raw" / "incheon_file"
 TM_MID_TO_WGS = Transformer.from_crs("EPSG:5181", "EPSG:4326", always_xy=True)  # 인천 노드 좌표계(중부원점 TM)
@@ -284,18 +290,29 @@ def incheon_records(tago_day: str):
         yield route, stations, node_paths.get(rid, [])
 
 
-def gangwon_records(tago_day: str):
-    """강원 노선 → seoul_records와 같은 형태. TAGO 도시별 폴더(collect_tago.py --city)를 모두 읽는다.
+def tago_city_dirs(tago_days: list[str] | None) -> dict:
+    """TAGO 도시코드 → (수집일, 폴더). 같은 도시가 여러 수집일에 있으면 늦은 날 것"""
+    dirs = {}
+    for day in sorted(tago_days or []):
+        base = ROOT / "data" / "raw" / "tago" / day
+        for d in base.iterdir():
+            if d.is_dir() and d.name in TAGO_CITIES:
+                dirs[d.name] = (day, d)
+    return dirs
+
+
+def tago_records(tago_days: list[str] | None):
+    """TAGO만 있는 도시(강원·충남 …) 노선 → seoul_records와 같은 형태. TAGO 도시별 폴더(collect_tago.py --city)를 읽는다.
     경로 좌표 출처가 없어 경로는 비워 두고(load_routes가 정류장 사이를 도로 경로로 잇는다), roadJudge로 표시해
     도로 기반 추정 경로로 통과를 판정하게 한다. 노선·정류장 ID는 TAGO ID를 그대로 쓴다(CCB…)."""
-    base = ROOT / "data" / "raw" / "tago" / tago_day
-    for city_dir in sorted(d for d in base.iterdir() if d.is_dir() and d.name in GANGWON_CITIES):
-        city = GANGWON_CITIES[city_dir.name]
+    for code, (_, city_dir) in sorted(tago_city_dirs(tago_days).items()):
+        sido, city = TAGO_CITIES[code]
         for r in json.loads((city_dir / "routes.json").read_text(encoding="utf-8")):
             rid = r["routeid"]
+            kind = TAGO_ROUTE_TYPES.get(r.get("routetp"), "")
             route = {
-                "rid": rid, "name": r["routeno"], "type": f"gw:{r.get('routetp', '')}",
-                "typeName": GANGWON_ROUTE_TYPES.get(r.get("routetp"), "강원"), "city": city,
+                "rid": rid, "name": r["routeno"], "type": f"tago:{r.get('routetp', '')}",
+                "typeName": sido + kind, "city": city,
                 "start": r.get("startnodenm", ""), "end": r.get("endnodenm", ""), "corp": "", "roadJudge": True,
             }
             sf = city_dir / "stations" / f"{rid}.json"
@@ -303,6 +320,15 @@ def gangwon_records(tago_day: str):
             stations = [{"sid": s["nodeid"], "ars": str(s.get("nodeno", "")), "name": s["nodenm"],
                          "seq": int(s["nodeord"]), "x": float(s["gpslong"]), "y": float(s["gpslati"])} for s in raw]
             yield route, stations, []
+
+
+def tago_dates(tago_days: list[str] | None) -> dict:
+    """시도 → 그 시도 TAGO 도시들의 가장 늦은 수집일"""
+    out = {}
+    for code, (day, _) in tago_city_dirs(tago_days).items():
+        sido = TAGO_CITIES[code][0]
+        out[sido] = max(out.get(sido, day), day)
+    return out
 
 
 def gg_route_info(r: dict) -> dict:
@@ -313,7 +339,7 @@ def gg_route_info(r: dict) -> dict:
     }
 
 
-def load_routes(day: str, gg_day: str | None, ic_day: str | None = None, gw_day: str | None = None):
+def load_routes(day: str, gg_day: str | None, ic_day: str | None = None, tago_days: list[str] | None = None):
     records = {route["rid"]: (route, st, pts) for route, st, pts in seoul_records(day)}
     if ic_day:
         # 서울 API에도 있는 인천 노선(38개)은 인천 데이터로 바꾼다. 서울 API의 인천 경로 좌표는 뒤섞였거나 일부만 있다
@@ -341,11 +367,11 @@ def load_routes(day: str, gg_day: str | None, ic_day: str | None = None, gw_day:
                 route["corp"] = records[route["rid"]][0]["corp"]
             records[route["rid"]] = (route, st, pts)
         print(f"서울 API 노선 {n_seoul}개 + 경기 API 노선 파일 반영 → 합계 {len(records)}개")
-    if gw_day:
+    if tago_days:
         n = len(records)
-        for route, st, pts in gangwon_records(gw_day):
+        for route, st, pts in tago_records(tago_days):
             records[route["rid"]] = (route, st, pts)
-        print(f"강원 노선(TAGO) 반영 → {len(records) - n}개 추가, 합계 {len(records)}개")
+        print(f"TAGO 도시 노선(강원·충남 …) 반영 → {len(records) - n}개 추가, 합계 {len(records)}개")
 
     # lines: 통과 판정용(실제 경로만), draw: 지도 표시용(다시 이은 경로 포함)
     routes, stops, lines, draw = [], [], [], []
@@ -435,7 +461,7 @@ def mins(*vals) -> list[int]:
     return out
 
 
-def build_route_info(rids: set, day: str, gg_day: str | None, ic_day: str | None, gw_day: str | None = None) -> dict:
+def build_route_info(rids: set, day: str, gg_day: str | None, ic_day: str | None, tago_days: list[str] | None = None) -> dict:
     """노선 상세에 보여줄 기본 정보. 서울 API 값 위에 경기·TAGO 상세 값을 덮어쓴다(값이 있는 항목만).
     hw: 배차간격 분 {wd: 평일, sat: 토, sun: 일} (경기는 [최소, 최대]. peekAlloc·nPeekAlloc은 이름과 달리 첨두/비첨두가 아니라 최소/최대 배차시간), first/last: 기점 출발 첫차·막차,
     first2/last2: 종점 출발 첫차·막차, km: 노선 길이, corp: 운수사"""
@@ -458,8 +484,8 @@ def build_route_info(rids: set, day: str, gg_day: str | None, ic_day: str | None
     tago_info = []
     if ic_day:
         tago_info += (ROOT / "data" / "raw" / "tago" / ic_day / "info").glob("*.json")
-    if gw_day:
-        tago_info += (ROOT / "data" / "raw" / "tago" / gw_day).glob("32*/info/*.json")
+    for _, city_dir in tago_city_dirs(tago_days).values():
+        tago_info += (city_dir / "info").glob("*.json")
     if tago_info:
         for f in tago_info:
             r = json.loads(f.read_text(encoding="utf-8"))
@@ -494,7 +520,7 @@ def build_si(gu: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return si.rename(columns={"city": "name"})
 
 
-def main(day: str, gg_day: str | None, ic_day: str | None, gw_day: str | None = None) -> None:
+def main(day: str, gg_day: str | None, ic_day: str | None, tago_days: list[str] | None = None) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     # 분석 대상 지역 경계 (scripts/extract_regions.py → build_gu.py 결과)
     bver = sorted((ROOT / "data" / "boundary").glob("dong_*.geojson"))[-1].stem.split("_")[-1]
@@ -502,10 +528,10 @@ def main(day: str, gg_day: str | None, ic_day: str | None, gw_day: str | None = 
     dong["name"] = dong["adm_nm"].str.split().str[-1]
     gu = gpd.read_file(ROOT / "data" / "boundary" / f"gu_{bver}.geojson")[["sgg", "sggnm", "geometry"]]
     for gdf in (dong, gu):
-        gdf["sido"] = gdf["sgg"].str[:2].map({"11": "서울", "28": "인천", "41": "경기", "51": "강원"})
+        gdf["sido"] = gdf["sgg"].str[:2].map({"11": "서울", "28": "인천", "41": "경기", "51": "강원", "44": "충남"})
     si = build_si(gu)
 
-    routes, stops, lines, draw = load_routes(day, gg_day, ic_day, gw_day)
+    routes, stops, lines, draw = load_routes(day, gg_day, ic_day, tago_days)
     print(f"노선 {len(routes)}개(판정용 실제 경로 {len(lines)}, 실제 경로 없이 추정만 {int((draw['realPct'] == 0).sum())}), 실제 정차 정류장 기록 {len(stops)}건")
 
     by_si = classify(si, "code", stops, lines)
@@ -568,7 +594,7 @@ def main(day: str, gg_day: str | None, ic_day: str | None, gw_day: str | None = 
     shards = {}
     for rid, g in stops.sort_values("seq").groupby("rid"):
         shards.setdefault(rid[-2:], {}).setdefault(rid, {})["s"] = [[r.sid, r.name, str(r.ars).strip(), round(r.x, 5), round(r.y, 5)] for r in g.itertuples()]
-    route_info = build_route_info(set(routes.index), day, gg_day, ic_day, gw_day)
+    route_info = build_route_info(set(routes.index), day, gg_day, ic_day, tago_days)
     for rid, info in route_info.items():
         shards.setdefault(rid[-2:], {}).setdefault(rid, {})["i"] = info
     print(f"기본 정보: 배차간격 있음 {sum('hw' in i for i in route_info.values())}개, 운행시간 있음 {sum('first' in i for i in route_info.values())}개 / 노선 {len(routes)}개")
@@ -584,7 +610,9 @@ def main(day: str, gg_day: str | None, ic_day: str | None, gw_day: str | None = 
         gdf.to_file(OUT / f"{name}.geojson", driver="GeoJSON", COORDINATE_PRECISION=5)
 
     meta = {
-        "collectedOn": day, "gyeonggiCollectedOn": gg_day, "incheonCollectedOn": ic_day, "gangwonCollectedOn": gw_day, "boundaryVersion": bver, "builtAt": datetime.now().isoformat(timespec="seconds"),
+        "collectedOn": day, "gyeonggiCollectedOn": gg_day, "incheonCollectedOn": ic_day,
+        # TAGO만 있는 도시의 시도별 수집일 {"강원": "20261119", "충남": "20261129"}
+        "tagoCollectedOn": tago_dates(tago_days), "boundaryVersion": bver, "builtAt": datetime.now().isoformat(timespec="seconds"),
         "minPassMeters": MIN_PASS_M, "routeCount": len(routes), "routesWithoutPath": routes.index[~routes["hasPath"]].tolist(),
         # 실제 경로 구간 비율(%)이 100 미만인 노선 — 0이면 경로 전체가 정류장을 이은 추정, 그 사이면 일부 추정
         "realPct": {r["rid"]: int(r["realPct"]) for _, r in draw.iterrows() if r["realPct"] < 100},
@@ -613,6 +641,6 @@ if __name__ == "__main__":
     ap.add_argument("day", help="서울 API 수집일 YYYYMMDD")
     ap.add_argument("--gyeonggi", help="경기 API 수집일 YYYYMMDD")
     ap.add_argument("--incheon", help="TAGO 인천 수집일 YYYYMMDD (scripts/collect_tago.py)")
-    ap.add_argument("--gangwon", help="TAGO 강원 수집일 YYYYMMDD (scripts/collect_tago.py --city 32010 …)")
+    ap.add_argument("--tago", "--gangwon", action="append", help="TAGO 도시(강원·충남 …) 수집일 YYYYMMDD, 여러 번 줄 수 있음 (scripts/collect_tago.py --city …)")
     args = ap.parse_args()
-    main(args.day, args.gyeonggi, args.incheon, args.gangwon)
+    main(args.day, args.gyeonggi, args.incheon, args.tago)

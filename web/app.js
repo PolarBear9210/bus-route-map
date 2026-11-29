@@ -5,7 +5,8 @@ const TYPE_COLORS = {
   경기일반: "#ea580c", 경기좌석: "#be123c", 광역급행: "#db2777", "통근버스(P)": "#4338ca", 예약: "#a21caf", 경기마을: "#65a30d", 똑버스: "#0284c7", 시외: "#78716c",
   인천일반: "#0891b2", 인천좌석: "#0369a1", 인천광역: "#9a3412", 인천마을: "#4d7c0f",
   강원간선: "#b45309", 강원지선: "#15803d", 강원일반: "#c2410c", 강원마을: "#0f766e", 강원농어촌: "#854d0e", 강원좌석: "#9f1239",
-  경기: "#ea580c", 인천: "#0891b2", 강원: "#b45309",
+  충남간선: "#1d4ed8", 충남지선: "#059669", 충남일반: "#4f46e5", 충남좌석: "#b91c1c", 충남마을: "#0e7490", 충남농어촌: "#713f12",
+  경기: "#ea580c", 인천: "#0891b2", 강원: "#b45309", 충남: "#4f46e5",
 };
 const TYPE_ORDER = Object.keys(TYPE_COLORS);
 
@@ -85,7 +86,7 @@ async function load() {
   buildTypeFilters();
   fillSido(); fillCity(""); fillDong("", "");
   const m = data.meta;
-  $("#meta").textContent = `노선 ${m.routeCount}개 · 수집 서울 ${fmtDate(m.collectedOn)}${m.gyeonggiCollectedOn ? `, 경기 ${fmtDate(m.gyeonggiCollectedOn)}` : ""}${m.incheonCollectedOn ? `, 인천 ${fmtDate(m.incheonCollectedOn)}` : ""}${m.gangwonCollectedOn ? `, 강원 ${fmtDate(m.gangwonCollectedOn)}` : ""} · 행정동 경계 ${fmtDate(m.boundaryVersion.replace("ver", ""))} · 통과 기준 ${m.minPassMeters}m 이상`;
+  $("#meta").textContent = `노선 ${m.routeCount}개 · 수집 서울 ${fmtDate(m.collectedOn)}${m.gyeonggiCollectedOn ? `, 경기 ${fmtDate(m.gyeonggiCollectedOn)}` : ""}${m.incheonCollectedOn ? `, 인천 ${fmtDate(m.incheonCollectedOn)}` : ""}${Object.entries(m.tagoCollectedOn || {}).map(([sido, d]) => `, ${sido} ${fmtDate(d)}`).join("")} · 행정동 경계 ${fmtDate(m.boundaryVersion.replace("ver", ""))} · 통과 기준 ${m.minPassMeters}m 이상`;
   setLevel("gu");
 }
 
@@ -361,6 +362,7 @@ const TYPE_GROUPS = [
   ["경기", ["경기일반", "경기좌석", "경기마을", "통근버스(P)", "예약", "똑버스", "시외", "경기"]],
   ["인천", ["인천일반", "인천좌석", "인천광역", "인천마을", "인천"]],
   ["강원", ["강원간선", "강원지선", "강원일반", "강원좌석", "강원마을", "강원농어촌", "강원"]],
+  ["충남", ["충남간선", "충남지선", "충남일반", "충남좌석", "충남마을", "충남농어촌", "충남"]],
   ["공통", ["광역급행", "공항"]],
 ];
 
@@ -431,6 +433,9 @@ function fitTo(bounds, pad = 30) {
     if (c) tl[0] += c.right;
     if (s) br[0] += W - s.left;
   }
+  // 패널이 막 나타나는 중이라 크기를 잘못 잰 경우 남는 영역이 거의 없어 최대 확대가 된다 → 그 축은 기본 여백만 둔다
+  if (W - tl[0] - br[0] < 160) { tl[0] = pad; br[0] = pad; }
+  if (H - tl[1] - br[1] < 160) { tl[1] = pad; br[1] = pad; }
   map.fitBounds(bounds, { paddingTopLeft: tl, paddingBottomRight: br });
 }
 
@@ -657,7 +662,7 @@ const EST_STYLE = { color: "#8a96a0", weight: 2, opacity: 0.8, dashArray: "1 5",
 // 도로 기반 추정 구간은 노선 색을 쓰되 흐린 점선으로 그려 실제 경로와 구분한다
 function roadStyle(r) { return { color: TYPE_COLORS[r.typeName] || "#666", weight: 2.5, opacity: 0.55, dashArray: "1 4", lineCap: "round" }; }
 
-// 경로 좌표 자료가 없어 도로 기반 추정 경로로 통과를 판정한 노선(강원 TAGO 노선)
+// 경로 좌표 자료가 없어 도로 기반 추정 경로로 통과를 판정한 노선(강원·충남 등 TAGO만 있는 노선)
 const roadJudged = (rid) => roadJudgedSet.has(rid);
 let roadJudgedSet = new Set();
 
